@@ -62,7 +62,7 @@ Shared runtime props (all adapters):
 
 Adapter-specific differences:
 
-- All adapters forward native `<canvas>` attributes (`data-*`, `aria-*`, event listeners, etc.) and ignore `width`/`height` because backing-store dimensions come from measured layout and `dpr`.
+- All adapters forward native `<canvas>` attributes (`data-*`, `aria-*`, event listeners, etc.) except adapter-owned props (such as React's `onError`, which is consumed as a Spektral error callback), and ignore `width`/`height` because backing-store dimensions come from measured layout and `dpr`.
 
 - Svelte:
   - `class?: string`
@@ -360,7 +360,7 @@ let uv = (vec2f(globalId.xy) + vec2f(0.5)) / vec2f(domainSize);
 - `dispatch` can be static tuple `[x, y?, z?]`, `'auto'`, or dynamic function.
 - Use `state.writeStorageBuffer(name, data)` in `useFrame` to upload CPU data before compute.
 - Use `state.readStorageBuffer(name)` to read back GPU results asynchronously.
-- Declare every compute resource explicitly in `ComputePass({ resources })` (storage buffers and textures are not auto-injected from the material); all compute resources are bound sequentially in `@group(1)` (there is no `@group(2)`).
+- `spektralFrame` and `spektralUniforms` are injected automatically at `@group(0)` in compute shaders (reserved names; cannot be declared in `resources`). Declare every storage buffer, texture, or sampler explicitly in `ComputePass({ resources })` (material storage resources are not auto-injected); all `ComputePass.resources` entries are bound sequentially in `@group(1)` (there is no `@group(2)`).
 - Fragment shaders can read material storage buffers as read-only via `var<storage, read>` at `@group(1)`.
 - `fragmentVisible: false` affects only fragment-stage texture bindings; compute storage texture bindings declared in `ComputePass.resources` are still generated at `@group(1)`.
 - `PingPongComputePass.resources` must contain exactly one sampled `pingPong: 'read'` descriptor and one storage-write `pingPong: 'write'` descriptor. Both reference the same material texture declared with `storage: true` and explicit `width`/`height`; their map keys become the pass-local WGSL aliases.
