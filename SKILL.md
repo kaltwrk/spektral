@@ -46,7 +46,7 @@ Import only from public entrypoints above. Never import from internal package pa
 Documentation sources:
 
 - LLM docs index: `https://spektral.madebyhex.com/llms.txt`
-- Docs source lives under `apps/web/src/lib/content/docs`
+- Docs source lives under `apps/web/src/lib/site/content/docs`
 
 If examples conflict with exported runtime behavior, prefer exported API contracts from entrypoints.
 
@@ -62,6 +62,8 @@ Shared runtime props (all adapters):
 
 Adapter-specific differences:
 
+- All adapters forward native `<canvas>` attributes (`data-*`, `aria-*`, event listeners, etc.) except adapter-owned props (such as React's `onError`, which is consumed as a Spektral error callback), and ignore `width`/`height` because backing-store dimensions come from measured layout and `dpr`.
+
 - Svelte:
   - `class?: string`
   - `style?: string`
@@ -73,8 +75,6 @@ Adapter-specific differences:
   - `children?: ReactNode`
   - `errorRenderer?: (report: SpektralErrorReport) => ReactNode`
 - Vue:
-  - native canvas attributes, including `class`, `style`, `data-*`, `aria-*`, and event listeners, are forwarded through `$attrs`
-  - `width` and `height` attributes are ignored because backing-store dimensions come from measured layout and `dpr`
   - default slot for children
   - `#errorRenderer="{ report }"` scoped slot for custom error UI
 
@@ -120,7 +120,7 @@ Enforce these constraints without exceptions:
    `fn frag(uv: vec2f) -> vec4f`
 4. Material, `ShaderPass`, and `PingPongShaderPass` helpers may read the current Y-up coordinates from `spektralFragment.uv`. Keep the explicit `uv` entrypoint parameter; do not replace the required signatures with `frag()` or `shade(inputColor)`.
 5. `spektralFragment` is fragment-only. In compute shaders, derive coordinates from `global_invocation_id` and an explicitly chosen domain size.
-6. `ComputePass` shader must contain `@compute`, `@workgroup_size(...)`, and a `fn compute(...)` entrypoint. Provide `workgroupSize` when the WGSL attribute uses an override or non-literal expression.
+6. `ComputePass` shader must contain `@compute`, `@workgroup_size(...)`, and a `fn compute(...)` entrypoint with `@builtin(global_invocation_id)`. Provide `workgroupSize` when the WGSL attribute uses an override or non-literal expression.
 7. Call `useFrame()`, `useSpektral()`, and `usePointer()` only inside the `<FragCanvas>` subtree.
 8. Declare all runtime-updated uniforms/textures in `defineMaterial(...)` first.
 9. Use WGSL-safe identifiers for uniforms/textures/defines/includes/storage buffers:
@@ -128,7 +128,7 @@ Enforce these constraints without exceptions:
 10. Use `needsSwap: true` only with `input: 'source'` and `output: 'target'`.
 11. Never read from `input: 'canvas'` in render passes.
 12. Use explicit `{ type: 'mat4x4f', value: [...] }` for matrix uniforms.
-13. Keep `maxDelta > 0` and scheduler profiling window `> 0`.
+13. Keep `maxDelta > 0` and `profilingWindow` a safe integer between `1` and `10000`.
 14. Build materials via `defineMaterial(...)`; never handcraft `FragMaterial`.
 15. In `manual` mode, call `advance()` to render; `invalidate()` alone does not render.
 16. For `invalidation: { mode: 'on-change' }`, always provide `token`.
@@ -193,7 +193,6 @@ Put in material:
 - Storage buffer declarations (`storageBuffers`) with size, type, access mode, and optional `initialData`.
 - `defines` for compile-time constants.
 - `includes` for reusable WGSL chunks.
-- `color` pipeline options for output encoding, tone mapping, HDR/SDR presentation, canvas color space, and internal working format.
 
 Put in runtime (`useFrame`):
 
@@ -328,7 +327,7 @@ fn frag(uv: vec2f) -> vec4f {
 
 - Use `applySchedulerPreset(...)` when selecting `performance`, `balanced`, or `debug` behavior.
 - Keep `diagnosticsEnabled` and `profilingEnabled` equal when overriding preset options.
-- Keep `profilingWindow` finite and `> 0`.
+- Keep `profilingWindow` a safe integer between `1` and `10000`.
 - Use `setSpektralUserContext(namespace, value)` for shared canvas-subtree state.
 - Default conflict behavior is `existing: 'skip'`; pass `existing: 'replace'` or `existing: 'merge'` intentionally.
 - In React, prefer `useSetSpektralUserContext()` for writes in effects and event handlers.
@@ -361,9 +360,9 @@ let uv = (vec2f(globalId.xy) + vec2f(0.5)) / vec2f(domainSize);
 - `dispatch` can be static tuple `[x, y?, z?]`, `'auto'`, or dynamic function.
 - Use `state.writeStorageBuffer(name, data)` in `useFrame` to upload CPU data before compute.
 - Use `state.readStorageBuffer(name)` to read back GPU results asynchronously.
-- Storage buffers are bound at group(1) in compute shaders; storage textures at group(2).
-- Fragment shaders can read storage buffers as read-only via `var<storage, read>` at group(1).
-- `fragmentVisible: false` affects only fragment-stage texture bindings; compute storage texture bindings at group(2) are still generated.
+- `spektralFrame` and `spektralUniforms` are injected automatically at `@group(0)` in compute shaders (reserved names; cannot be declared in `resources`). Declare every storage buffer, texture, or sampler explicitly in `ComputePass({ resources })` (material storage resources are not auto-injected); all `ComputePass.resources` entries are bound sequentially in `@group(1)` (there is no `@group(2)`).
+- Fragment shaders can read material storage buffers as read-only via `var<storage, read>` at `@group(1)`.
+- `fragmentVisible: false` affects only fragment-stage texture bindings; compute storage texture bindings declared in `ComputePass.resources` are still generated at `@group(1)`.
 - `PingPongComputePass.resources` must contain exactly one sampled `pingPong: 'read'` descriptor and one storage-write `pingPong: 'write'` descriptor. Both reference the same material texture declared with `storage: true` and explicit `width`/`height`; their map keys become the pass-local WGSL aliases.
 
 ## Canonical Templates
